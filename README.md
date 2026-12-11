@@ -300,3 +300,14 @@ Without `--subject`, every subject in the config is processed.
 | Out of memory in quantification | lower `quantify.z_per_slab` or `quantify.chunk_size` |
 | Out of memory in segmentation | lower `segmenters.<name>.batch_size` |
 | `conda run` cannot find the environment | check that `envs.seg` matches the real environment name |
+
+## 9. License and data attribution
+
+The code is released under the [MIT License](LICENSE).
+
+`src/mousebrain/data/structures.csv` is the brain structure ontology of the Allen Mouse Brain Common
+Coordinate Framework (© Allen Institute for Brain Science), redistributed under the
+[Allen Institute Terms of Use](https://alleninstitute.org/terms-of-use/). When publishing results, cite:
+Wang Q. et al. (2020) *The Allen Mouse Brain Common Coordinate Framework: A 3D Reference Atlas.* Cell 181(4):936-953.
+
+Third-party packages (PyTorch, MONAI, nnU-Net, etc.) are installed separately and keep their own licenses.
