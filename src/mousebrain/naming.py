@@ -90,7 +90,7 @@ class Paths:
     def annotation(self):              return self._p("reg", "annot", space="atlas", ext=".tif")              # [6] from BIRDS
     def annotation_check(self):        return self._p("reg", "annotcheck", space="atlas", ext=".json")
     def quant_dir(self):               return Path(self.root) / self.subject / "quant"
-    def maxima(self, ch):              return self._p("quant", "maxima", channel=ch, space="native", ext=".zarr")
+    def maxima(self, ch):              return self._p("quant", "maxima", channel=ch, space="native", ext=".tif")
     def report(self):                  return self._p("quant", "report", ext=".xlsx")
     def vis_layer(self, ch, desc):     return self._p("vis", desc, channel=ch, space="atlas", ext=".tif")
     def vis_region(self, roi):         return self._p("vis", "annot", space="atlas", roi=roi, ext=".tif")

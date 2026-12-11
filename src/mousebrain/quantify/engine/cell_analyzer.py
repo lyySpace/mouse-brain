@@ -6,6 +6,7 @@ so TIFF, Zarr and NIfTI masks are read directly without conversion.
 
 import time
 import os
+import shutil
 import numpy as np
 from scipy import ndimage as ndi
 from tqdm import tqdm
@@ -183,11 +184,12 @@ def process_analysis_report(region_signals, voxel, output_name, output_path, str
 
 def analyze_channel(mask_data, anno_data, hema_data, output_path, maxima_path, voxel,
                     z_per_slab=16, backend="cpu", gpu_id=0, gpu_memory_gb=24,
-                    n_workers=2, numba_threads=2, chunk_size=None, structure_path=None):
+                    n_workers=2, numba_threads=2, chunk_size=None, structure_path=None,
+                    compression="zlib"):
     """Original local-maxima quantification of one channel.
 
     mask_data / anno_data / hema_data are dask arrays (hema_data may be None).
-    Writes the maxima mask to ``maxima_path`` (Zarr) and per-scope reports plus
+    Writes the maxima mask to ``maxima_path`` (one BigTIFF stack) and per-scope reports plus
     cell_counts.json / cell_coordinates.json into ``output_path``.
     """
     initialize_concurrency(numba_threads=numba_threads, dask_threads=n_workers)
@@ -206,18 +208,29 @@ def analyze_channel(mask_data, anno_data, hema_data, output_path, maxima_path, v
     print(f"Mask shape: {mask_data.shape}")
     print(f"Annotation shape: {anno_data.shape}")
 
+    # Maxima end up as ONE (Big)TIFF stack. They are computed block-wise into a temporary
+    # Zarr in output_path (low memory, parallel), streamed plane by plane into the TIFF,
+    # and the temporary Zarr is removed.
+    from mousebrain.volume import open_volume, write_tiff_stack
     maxima_path = str(maxima_path)
     if os.path.exists(maxima_path):
         print(f"Found existing maxima: {maxima_path}")
-        maxima_data = da.from_zarr(maxima_path)
     else:
-        tmp_path = maxima_path + ".partial"
-        with ProgressBar():
-            print("Finding local maxima...")
-            maxima_data = da.map_overlap(maxima_function, mask_data, trim=True, depth=8, dtype=np.uint8)
-            maxima_data.to_zarr(tmp_path, overwrite=True)
-        os.replace(tmp_path, maxima_path)
-        maxima_data = da.from_zarr(maxima_path)
+        tmp_zarr = os.path.join(output_path, "maxima_mask.zarr")
+        if not os.path.exists(tmp_zarr):
+            with ProgressBar():
+                print("Finding local maxima...")
+                maxima_data = da.map_overlap(maxima_function, mask_data, trim=True, depth=8, dtype=np.uint8)
+                maxima_data.to_zarr(tmp_zarr + ".partial", overwrite=True)
+            os.replace(tmp_zarr + ".partial", tmp_zarr)
+        tmp = da.from_zarr(tmp_zarr)
+        step = max(1, int(z_per_slab))
+        planes = (plane for z in range(0, tmp.shape[0], step) for plane in np.asarray(tmp[z:z + step].compute()))
+        print(f"Writing maxima TIFF: {maxima_path}")
+        write_tiff_stack(maxima_path, planes, tuple(tmp.shape), np.uint8, compression=compression,
+                         spacing_zyx_um=tuple(v * 1000.0 for v in voxel))
+        shutil.rmtree(tmp_zarr)
+    maxima_data = open_volume(maxima_path, z_chunk=z_per_slab)
 
     full_brain_signal, left_brain_signal, right_brain_signal = {}, {}, {}
     checkpoint_path = os.path.join(output_path, "cell_counts.json")

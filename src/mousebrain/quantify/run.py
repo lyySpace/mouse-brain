@@ -207,7 +207,8 @@ def run(cfg: dict, subject: str) -> Path:
                         z_per_slab=q["z_per_slab"], backend=q["backend"], gpu_id=gpu_id,
                         gpu_memory_gb=q["gpu_memory_gb"], n_workers=q["n_workers"],
                         numba_threads=q["numba_threads"], chunk_size=q.get("chunk_size"),
-                        structure_path=str(structures_csv(q.get("structures"))))
+                        structure_path=str(structures_csv(q.get("structures"))),
+                        compression=cfg["tiff"]["compression"])
 
     devices = list(q.get("gpu_devices") or [0])
     if q["backend"] == "gpu" and len(devices) >= 2 and len(channels) >= 2:

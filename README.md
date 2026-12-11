@@ -32,6 +32,7 @@ Design points:
 ```
 mouse-brain/
 ├─ README.md
+├─ LICENSE                   # MIT
 ├─ pyproject.toml              # pip install -e . provides the `mousebrain` command
 ├─ envs/core.yaml              # CPU env: I/O, registration pre/post-processing, quantification, Snakemake
 ├─ envs/seg.yaml               # GPU env: PyTorch + MONAI + nnU-Net v2
@@ -181,12 +182,14 @@ mousebrain validate --config configs/local/myproject.yaml
 ## 4. Running
 
 Run from the repo root in the `mousebrain` env. `--resources gpu=1` makes GPU steps run one at a time.
+Put a target such as `birds_inputs` **before** the options: `--resources` takes several values and would
+swallow a target written after it. Add `-n` for a dry run that only lists the steps.
 
 ### 4.1 Part 1: segmentation and BIRDS input
 
 ```bash
-snakemake -s workflow/Snakefile --configfile configs/local/myproject.yaml \
-          --cores 16 --resources gpu=1 birds_inputs
+snakemake birds_inputs -s workflow/Snakefile --configfile configs/local/myproject.yaml \
+          --cores 16 --resources gpu=1
 ```
 
 Outputs:
@@ -215,7 +218,7 @@ Outputs:
 
 * `quant/<subject>_desc-report.xlsx`: Overview, full/left/right_brain, Selected_regions, Methods_parameters
 * `quant/<subject>_desc-objects.csv.gz`: per-object details of the double-positive analysis
-* `quant/<subject>_ch-<channel>_desc-maxima_space-native.zarr`: detected cell centres per channel
+* `quant/<subject>_ch-<channel>_desc-maxima_space-native.tif`: detected cell centres per channel (one BigTIFF stack)
 * `quant/_work/<channel>/`: per-channel reports (`cell_*_brain_report.xlsx/.csv`), `cell_counts.json`, `cell_coordinates.json`
 * `quant/<subject>_desc-report.json`: the parameters used
 * `vis/*_space-atlas*.tif`: raw, maxima and region masks for Imaris, all on the same atlas grid
@@ -270,7 +273,7 @@ Without `--subject`, every subject in the config is processed.
 | cache | `s01_desc-geometry_space-atlas.json` | native ↔ atlas geometry |
 | reg | `s01_desc-annot_space-atlas.tif` | BIRDS annotation (saved by you) |
 | quant | `s01_desc-report.xlsx`, `s01_desc-objects.csv.gz` | report and per-object details |
-| quant | `s01_ch-cFOS_desc-maxima_space-native.zarr` | detected cell centres |
+| quant | `s01_ch-cFOS_desc-maxima_space-native.tif` | detected cell centres (one BigTIFF stack) |
 | vis | `s01_ch-cFOS_desc-raw_space-atlas.tif`, `s01_ch-cFOS_desc-maxima_space-atlas.tif` | layers for Imaris |
 | vis | `s01_desc-annot_space-atlas_roi-SCm.tif` | one mask per entry of `visualize.regions` |
 
@@ -291,15 +294,53 @@ Without `--subject`, every subject in the config is processed.
 
 ## 8. Troubleshooting
 
+### Installation
+
 | Problem | Fix |
 | --- | --- |
-| `Environment variable ${MOUSEBRAIN_DATA} is not set` | export the variables from section 3.1 |
+| `conda env create` fails with `PackagesNotFoundError: snakemake-minimal` | use the current `envs/core.yaml`: Snakemake is installed with pip, so no bioconda channel is needed |
+| Snakemake will not install, or needs Python >= 3.11 | the environments must use Python 3.11 (`python=3.11` in `envs/*.yaml`); remove the old env with `conda env remove -n mousebrain` and create it again |
+| Anaconda notices about Python 3.10 or `main-x` during install | information only, not an error |
+| `torch.cuda.is_available()` prints `False` | install the PyTorch build that matches your CUDA driver (`nvidia-smi` shows the version), see section 2.3 |
+| `pytest -q` does not show `9 passed` | run `pip install -e ".[dev]"` again inside the `mousebrain` env, then rerun |
+
+### Configuration
+
+| Problem | Fix |
+| --- | --- |
+| `Environment variable ${MOUSEBRAIN_DATA} is not set` | export the variables from section 3.1, `source ~/.bashrc`, then `conda activate` again; or write the real path in `configs/local/*.yaml` |
+| `mousebrain validate` shows `MISSING` for a raw channel | the raw folder is not at `<data_root>/<folder>/<raw>`; fix `data_root`, `subjects.<id>.folder` or `channels.<channel>.raw` |
+| Outputs end up one folder too deep | `output_root` should be the parent folder; each subject gets its own `<output_root>/<subject>/` |
+| Subject id rejected or file names look wrong | subject ids must be short and contain no `_` |
+| `unknown segmenter` | `channels.<channel>.segmenter` must match a name under `segmenters:` |
+
+### Segmentation
+
+| Problem | Fix |
+| --- | --- |
+| `nnunet2d: set results_dir ... or the nnUNet_results environment variable` | `echo $nnUNet_results` is empty: set it (section 3.1) or write `results_dir:` in the config |
+| `expected one Dataset222_* in ...` | wrong `dataset` id, or `nnUNet_results` points to the v1 results folder; use the v2 folder |
+| `no trained model (plans.json) in ...` | check `trainer`, `plans` and `configuration` match the folder name `<trainer>__<plans>__<configuration>` |
+| `fold_5` or checkpoint not found | `folds` and `checkpoint` must match what exists in the model folder |
+| nnU-Net mask looks rotated or mirrored | run `mousebrain nnunet-check` (section 5) and set `transpose_xy: true` if agreement is low |
+| Wrong GPU is used | with `gpu: N` only that card is visible and it is called `cuda:0`, so set `device: cuda:0`; without `gpu:`, choose the card with `device: cuda:N` |
+| Out of memory in segmentation | lower `segmenters.<name>.batch_size` (3D models) or `z_batch` (nnU-Net) |
+| `ValueError: dictionary update sequence element #1 has length 1` | a target (e.g. `birds_inputs`) was written after `--resources gpu=1`; put it first: `snakemake birds_inputs -s ...` |
+| `conda run` cannot find the environment | check that `envs.seg` matches the real environment name (`conda env list`) |
+
+### Registration, quantification, visualization
+
+| Problem | Fix |
+| --- | --- |
 | Pipeline stops at `birds_check` and prints a path | save the BIRDS annotation as in section 4.2, then run again |
 | `BIRDS annotation shape ... != prepared input` | export from BIRDS in the same (resliced) dimensions as the BIRDS input |
 | BIRDS annotation replaced | just run again; Snakemake sees the new file time and redoes quantification and visualization |
-| Out of memory in quantification | lower `quantify.z_per_slab` or `quantify.chunk_size` |
-| Out of memory in segmentation | lower `segmenters.<name>.batch_size` |
-| `conda run` cannot find the environment | check that `envs.seg` matches the real environment name |
+| `backend: gpu` fails with `No module named cupy` | `pip install -e ".[gpu]"` in the `mousebrain` env |
+| Out of memory in quantification | lower `quantify.z_per_slab` or `quantify.chunk_size`; on GPU lower `gpu_memory_gb` |
+| `Selected regions absent from full_brain: ...` | those acronyms have no voxels in this brain; the rest of the report is complete |
+| left_brain / right_brain sheets are empty | expected: no hemisphere input is used |
+| A step was interrupted | run the same command again; finished files are kept and only missing steps run |
+| ImarisConvert fails on Windows | check the flags with `ImarisConvert.exe --help` (section 4.4) |
 
 ## 9. License and data attribution
 
