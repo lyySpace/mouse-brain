@@ -1,0 +1,84 @@
+# Example project config. Copy to configs/local/<project>.yaml (git-ignored) and edit.
+# Never commit real paths, person names or sample names: use environment variables.
+#   export MOUSEBRAIN_DATA=/path/to/raw/data
+#   export MOUSEBRAIN_OUT=/path/to/derived/output
+#   export MOUSEBRAIN_MODELS=/path/to/model/weights
+
+data_root: ${MOUSEBRAIN_DATA}
+output_root: ${MOUSEBRAIN_OUT}
+
+# Subject id (short, no "_", used in output file names) -> raw folder under data_root.
+# Real folder names belong in configs/local/, never in git.
+subjects:
+  s01: {folder: sample01_raw_folder}
+  s02: {folder: sample02_raw_folder}
+
+voxel_um: {z: 4.0, y: 1.82, x: 1.82}
+
+channels:
+  cFOS:
+    raw: ch1_cFOS_640          # folder of TIFF slices under <data_root>/<folder>/
+    segmenter: swin_cfos
+  TH:
+    raw: ch0_TH_561
+    segmenter: nnunet_th
+
+segmenters:
+  swin_cfos:
+    type: chulab                                 # Chulab-Signal_Segmentation engine
+    model_path: ${MOUSEBRAIN_MODELS}/c-Fos/Swin_UNETR_v2/weights/Swin_UNETR_v2.pth
+    gpu: 0                           # = CUDA_VISIBLE_DEVICES=0
+    device: cuda:0
+    batch_size: 16
+    patch_size: [64, 64, 64]
+    overlap: [16, 16, 16]
+    preprocess: {method: z-score, sample_rate: 1.0}
+    output_dtype: uint16
+  nnunet_th:
+    type: nnunet2d
+    # Same model selection as: nnUNetv2_predict -d 222 -c 2d -f 5 -tr nnUNetTrainer -p nnUNetPlans -chk checkpoint_final.pth
+    results_dir: null                # folder holding Dataset222_*/; null = the nnUNet_results env variable
+    dataset: 222                     # -d  (number or full name, e.g. Dataset222_TH)
+    configuration: 2d                # -c
+    trainer: nnUNetTrainer           # -tr
+    plans: nnUNetPlans               # -p
+    folds: [5]                       # -f  (list, or "all")
+    checkpoint: checkpoint_final.pth # -chk
+    # model_dir: /path/to/Dataset222_X/nnUNetTrainer__nnUNetPlans__2d   # alternative to the five keys above
+    gpu: 0                           # = CUDA_VISIBLE_DEVICES=0
+    device: cuda:0                   # first visible GPU
+    transpose_xy: false              # verify once with: mousebrain nnunet-check
+    spacing_yx: [1.0, 1.0]           # same as convert_to_nnunetv2.py --spacing-x/-y
+    z_batch: 16
+
+atlas_space:
+  factors_zyx: [2, 5, 5]
+  permute: [1, 0, 2]
+
+registration:
+  channel: TH        # channel sent to BIRDS; e.g. cFOS to register on cFOS instead
+
+quantify:
+  channels: [cFOS, TH]
+  double_positive: {objects: cFOS, inside: TH}
+  selected_acronyms: [NTS, PVT, PVH, CP, SNc, SNr, MOp, LC, VTA, ZI, ME, PRN, LRN]
+  backend: cpu                 # gpu needs: pip install -e ".[gpu]"
+  gpu_devices: [0]
+  z_per_slab: 16
+  chunk_size: [128, 128, 128]  # same blocks as the original Zarr workflow
+
+visualize:
+  include_registration_raw: true   # raw of registration.channel [5], reused, not recomputed
+  layers:                          # other channels; with registration.channel: cFOS use {channel: TH, desc: raw}
+    - {channel: cFOS, desc: raw}     # [10]
+    - {channel: cFOS, desc: maxima}  # [11]
+  regions:                         # [12], one mask file per entry
+    - SCm                            # SCm including all its subregions
+    - RSPv
+    - RSPd
+    # - {acronym: SCm, descendants: false}        # only the SCm label itself -> roi-SCm-only
+    # - {name: RSP, acronyms: [RSPv, RSPd]}       # several regions merged in one mask
+
+envs:
+  core: mousebrain
+  seg: mousebrain-seg

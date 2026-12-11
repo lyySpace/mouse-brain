@@ -1,0 +1,12 @@
+# CPU environment: I/O, atlas-space resampling, quantification, report, Snakemake.
+# Create:  conda env create -f envs/core.yaml   then   conda activate mousebrain && pip install -e ".[dev]"
+# Snakemake (>=8 needs Python >=3.11) is installed from PyPI, so only conda-forge is needed (no bioconda).
+name: mousebrain
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - snakemake>=8,<10
+      - pytest
+      - pre-commit

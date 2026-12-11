@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mouse-brain"
+version = "0.1.0"
+description = "Whole-brain light-sheet pipeline: segmentation, BIRDS registration, quantification, Imaris export"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy",
+  "scipy",
+  "dask",
+  "zarr>=2.18,<3",
+  "numcodecs>=0.12,<0.16",
+  "tifffile",
+  "imagecodecs",
+  "opencv-python-headless",
+  "scikit-image",
+  "nibabel",
+  "numba",
+  "pandas",
+  "openpyxl",
+  "tqdm",
+  "pyyaml",
+]
+
+[project.optional-dependencies]
+seg = ["torch", "monai", "nnunetv2", "matplotlib", "imageio"]
+gpu = ["cupy-cuda12x>=13.5,<14"]
+dev = ["pytest", "pre-commit", "snakemake>=8,<10"]
+
+[project.scripts]
+mousebrain = "mousebrain.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mousebrain = ["default.yaml", "data/*.csv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

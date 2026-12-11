@@ -1,0 +1,102 @@
+# mousebrain workflow.
+#   snakemake -s workflow/Snakefile --configfile configs/local/<project>.yaml --cores 8 --resources gpu=1
+# Runs in the `core` conda env; segmentation rules call the `seg` env through `conda run`.
+# The pipeline stops before BIRDS; after saving the BIRDS annotation, run the same command again.
+
+import os
+from mousebrain.config import load_config, subjects
+from mousebrain.naming import Paths
+
+CFG_FILE = os.path.abspath(workflow.configfiles[0])
+CFG = load_config(CFG_FILE)
+SUBJECTS = subjects(CFG)
+P = {s: Paths(CFG, s) for s in SUBJECTS}
+SEG_ENV = CFG["envs"]["seg"]
+Q = CFG["quantify"]
+DP = Q.get("double_positive") or {}
+SEG_CHANNELS = [c for c, v in CFG["channels"].items() if v.get("segmenter")]
+QUANT_MASKS = [c for c in dict.fromkeys(list(Q.get("channels", [])) + [DP.get("objects"), DP.get("inside")]) if c]
+VIS = CFG["visualize"]
+ANY_MAXIMA = any(l["desc"] == "maxima" for l in VIS.get("layers", []))
+VIS_MASKS = [l["channel"] for l in VIS.get("layers", []) if l["desc"] == "mask"]
+
+wildcard_constraints:
+    subject="[^_/]+",
+    channel="[^_/]+",
+
+
+def annotation_mtime(w):
+    path = P[w.subject].annotation()
+    return os.path.getmtime(path) if path.exists() else "missing"
+
+
+rule all:
+    input:
+        [P[s].report() for s in SUBJECTS],
+        [P[s].vis_done() for s in SUBJECTS],
+
+
+rule birds_inputs:
+    """First pass: everything needed before the manual BIRDS step (+ segmentation)."""
+    input:
+        [P[s].atlas_input() for s in SUBJECTS],
+        [P[s].mask(c) for s in SUBJECTS for c in SEG_CHANNELS],
+
+
+rule segment:
+    input:
+        lambda w: P[w.subject].raw(w.channel),
+    output:
+        directory(os.path.join(CFG["output_root"], "{subject}", "seg", "{subject}_ch-{channel}_desc-mask_space-native")),
+    resources:
+        gpu=1,
+    shell:
+        "conda run --no-capture-output -n " + SEG_ENV +
+        " mousebrain segment --config " + CFG_FILE + " --subject {wildcards.subject} --channel {wildcards.channel}"
+
+
+rule birds_prepare:
+    input:
+        lambda w: P[w.subject].raw(CFG["registration"]["channel"]),
+    output:
+        tif=os.path.join(CFG["output_root"], "{subject}", "cache",
+                         "{subject}_ch-" + str(CFG["registration"]["channel"]) + "_desc-raw_space-atlas.tif"),
+        manifest=os.path.join(CFG["output_root"], "{subject}", "cache", "{subject}_desc-geometry_space-atlas.json"),
+    shell:
+        "mousebrain birds-prepare --config " + CFG_FILE + " --subject {wildcards.subject}"
+
+
+rule birds_check:
+    """Manual step gate: fails with instructions until the BIRDS annotation exists."""
+    input:
+        rules.birds_prepare.output.tif,
+        rules.birds_prepare.output.manifest,
+    output:
+        os.path.join(CFG["output_root"], "{subject}", "reg", "{subject}_desc-annotcheck_space-atlas.json"),
+    params:
+        annotation_mtime=annotation_mtime,
+    shell:
+        "mousebrain birds-check --config " + CFG_FILE + " --subject {wildcards.subject}"
+
+
+rule quantify:
+    input:
+        masks=lambda w: [P[w.subject].mask(c) for c in QUANT_MASKS],
+        check=rules.birds_check.output,
+    output:
+        os.path.join(CFG["output_root"], "{subject}", "quant", "{subject}_desc-report.xlsx"),
+    resources:
+        gpu=1 if Q.get("backend") == "gpu" else 0,
+    shell:
+        "mousebrain quantify --config " + CFG_FILE + " --subject {wildcards.subject}"
+
+
+rule visualize:
+    input:
+        check=rules.birds_check.output,
+        report=(lambda w: P[w.subject].report()) if ANY_MAXIMA else [],
+        masks=lambda w: [P[w.subject].mask(c) for c in VIS_MASKS],
+    output:
+        os.path.join(CFG["output_root"], "{subject}", "vis", "{subject}_desc-done.json"),
+    shell:
+        "mousebrain visualize --config " + CFG_FILE + " --subject {wildcards.subject}"

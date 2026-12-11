@@ -1,0 +1,9 @@
+# Deep-learning environment: Swin_UNETR / UNet (MONAI) and nnU-Net v2 inference.
+# Create:  conda env create -f envs/seg.yaml   then   conda activate mousebrain-seg
+#          install PyTorch for your CUDA (https://pytorch.org/get-started/locally/)
+#          pip install -e ".[seg]"
+name: mousebrain-seg
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - pip

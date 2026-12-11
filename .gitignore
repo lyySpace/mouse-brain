@@ -1,0 +1,23 @@
+# private project settings and data never go to git
+configs/local/*
+!configs/local/.gitkeep
+legacy/
+*.pth
+*.pt
+*.ckpt
+*.log
+Logs/
+Trained_models/
+*.zarr/
+*.tif
+*.tiff
+*.nii
+*.nii.gz
+*.npy
+*.ims
+.snakemake/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store

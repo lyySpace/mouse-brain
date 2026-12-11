@@ -1,0 +1,47 @@
+# Package defaults. A project config only needs to override what differs.
+data_root: null            # where raw data lives, e.g. ${MOUSEBRAIN_DATA}
+output_root: null          # where derived files go, e.g. ${MOUSEBRAIN_OUT}
+subjects: []
+voxel_um: {z: 4.0, y: 1.82, x: 1.82}
+
+# Raw input of each channel: "{data_root}/{subject}/{raw}"
+channels: {}
+
+atlas_space:
+  factors_zyx: [2, 5, 5]   # native -> atlas downsampling (Z, Y, X)
+  permute: [1, 0, 2]       # then swap Z and Y (horizontal -> coronal)
+
+segmenters: {}
+
+registration:
+  channel: null            # channel whose raw goes to BIRDS
+  structures: null         # ontology CSV; null = bundled Allen structures.csv
+
+quantify:
+  channels: []             # channels quantified by the local-maxima method
+  double_positive: null    # {objects: cFOS, inside: TH}
+  selected_acronyms: [NTS, PVT, PVH, CP, SNc, SNr, MOp, LC, VTA, ZI, ME, PRN, LRN]  # Selected_regions sheet
+  backend: cpu             # cpu | gpu
+  gpu_devices: [0]
+  gpu_memory_gb: 24
+  z_per_slab: 16
+  chunk_size: [128, 128, 128]  # analysis blocks; same as the original Zarr workflow
+  n_workers: 2
+  numba_threads: 2
+  memory_limit: 2GB
+  component_backend: null   # cpu | gpu; null = same as backend
+  gpu_component_slab: 1     # max GPU component Z slab (GPU only)
+  connectivity: 26
+  min_voxels: 1
+
+visualize:
+  layers: []               # e.g. [{channel: cFOS, desc: raw}, {channel: cFOS, desc: maxima}]
+  regions: []              # acronyms, each exported as its own mask
+  include_registration_raw: true
+
+envs:                      # conda environment names used by the Snakefile
+  core: mousebrain
+  seg: mousebrain-seg
+
+tiff:
+  compression: zlib        # zlib | none
